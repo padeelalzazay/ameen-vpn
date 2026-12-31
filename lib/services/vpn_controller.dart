@@ -8,7 +8,9 @@ import 'package:uuid/uuid.dart';
 
 import '../models/app_settings.dart';
 import '../models/vpn_profile.dart';
+import '../models/vpngate_server.dart';
 import 'secure_storage_service.dart';
+import 'vpngate_service.dart';
 
 class VpnController extends ChangeNotifier {
   static const _maxLogs = 500;
@@ -18,6 +20,7 @@ class VpnController extends ChangeNotifier {
   );
 
   final SecureStorageService _storage = SecureStorageService();
+  final VpnGateService _vpnGateService = VpnGateService();
   final _uuid = const Uuid();
 
   OpenVPN? _engine;
@@ -29,25 +32,41 @@ class VpnController extends ChangeNotifier {
   bool _loading = true;
   bool _engineReady = false;
   bool _busy = false;
+  bool _fetchingServers = false;
+  String? _serversError;
+  DateTime? _lastServersFetch;
   String? _lastError;
   DateTime? _sessionExpiresAt;
   Duration? _remainingSession;
 
   AppSettings _settings = const AppSettings();
   List<VpnProfileMeta> _profiles = [];
+  List<VpnGateServer> _vpnGateServers = [];
+  VpnGateServer? _selectedVpnGate;
   VPNStage _stage = VPNStage.disconnected;
   VpnStatus _status = VpnStatus.empty();
   final List<VpnLog> _logs = [];
 
   bool get isLoading => _loading;
   bool get isBusy => _busy;
+  bool get isFetchingServers => _fetchingServers;
+  String? get serversError => _serversError;
+  DateTime? get lastServersFetch => _lastServersFetch;
   AppSettings get settings => _settings;
   List<VpnProfileMeta> get profiles => List.unmodifiable(_profiles);
+  List<VpnGateServer> get vpnGateServers => List.unmodifiable(_vpnGateServers);
+  VpnGateServer? get selectedVpnGateServer => _selectedVpnGate;
   VPNStage get stage => _stage;
   VpnStatus get status => _status;
   List<VpnLog> get logs => List.unmodifiable(_logs);
   String? get lastError => _lastError;
   Duration? get remainingSession => _remainingSession;
+
+  bool get hasActiveServer => activeProfile != null || _selectedVpnGate != null;
+
+  bool get isUsingVpnGate =>
+      (_settings.useVpnGateActive && _selectedVpnGate != null) ||
+      (activeProfile == null && _selectedVpnGate != null);
 
   VpnProfileMeta? get activeProfile {
     if (_profiles.isEmpty) return null;
@@ -64,6 +83,7 @@ class VpnController extends ChangeNotifier {
     try {
       _settings = await _storage.loadSettings();
       _profiles = await _storage.loadProfilesMeta();
+      _selectedVpnGate = await _storage.loadSelectedVpnGateServer();
       if (_profiles.isNotEmpty &&
           (_settings.activeProfileId == null ||
               !_profiles.any((p) => p.id == _settings.activeProfileId))) {
@@ -77,6 +97,60 @@ class VpnController extends ChangeNotifier {
     await _initEngine();
     _loading = false;
     notifyListeners();
+
+    // Auto-fetch live VPN Gate servers in background without blocking startup.
+    unawaited(fetchVpnGateServers());
+  }
+
+  Future<void> fetchVpnGateServers() async {
+    if (_fetchingServers) return;
+    _fetchingServers = true;
+    _serversError = null;
+    notifyListeners();
+
+    try {
+      final list = await _vpnGateService.fetchServers();
+      _vpnGateServers = list;
+      _lastServersFetch = DateTime.now();
+      _serversError = null;
+      _appendLocalLog(
+        VpnLogLevel.info,
+        'Loaded ${list.length} servers from vpngate.net',
+      );
+
+      // Auto-select the fastest server on first run if user has no saved server yet.
+      if (list.isNotEmpty && _selectedVpnGate == null && _profiles.isEmpty) {
+        _selectedVpnGate = list.first;
+        _settings = _settings.copyWith(useVpnGateActive: true);
+        await _storage.saveSelectedVpnGateServer(_selectedVpnGate);
+        await _storage.saveSettings(_settings);
+      }
+    } catch (e) {
+      _serversError = e.toString();
+      _appendLocalLog(VpnLogLevel.warning, 'VPN Gate fetch failed: $e');
+    } finally {
+      _fetchingServers = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> selectVpnGateServer(VpnGateServer server) async {
+    _selectedVpnGate = server;
+    _settings = _settings.copyWith(useVpnGateActive: true);
+    await _storage.saveSelectedVpnGateServer(server);
+    await _storage.saveSettings(_settings);
+    notifyListeners();
+  }
+
+  Future<VpnProfileMeta> saveVpnGateAsProfile(VpnGateServer server) async {
+    final config = server.decodeOvpnConfig();
+    final parsed = OvpnParser.parse(config);
+    return saveProfile(
+      name: '${server.flagEmoji} ${server.countryLong} (${server.ip})',
+      config: config,
+      parsed: parsed,
+      credentials: const VpnCredentials(username: 'vpn', password: 'vpn'),
+    );
   }
 
   Future<void> _initEngine() async {
@@ -198,36 +272,71 @@ class VpnController extends ChangeNotifier {
     _remainingSession = null;
   }
 
-  Future<String?> connect({VpnProfileMeta? profile}) async {
-    final target = profile ?? activeProfile;
-    if (target == null) return 'no_profile';
+  Future<String?> connect({
+    VpnProfileMeta? profile,
+    VpnGateServer? vpnGateServer,
+  }) async {
     if (!_engineReady || _engine == null) {
       return 'engine_unavailable';
     }
+
+    final useGate = vpnGateServer != null ||
+        (profile == null && isUsingVpnGate);
 
     _busy = true;
     _lastError = null;
     notifyListeners();
 
     try {
-      // Request notification permission politely on Android 13+
       final notifStatus = await Permission.notification.status;
       if (notifStatus.isDenied) {
         await Permission.notification.request();
       }
 
-      if (_settings.activeProfileId != target.id) {
-        _settings = _settings.copyWith(activeProfileId: target.id);
-        await _storage.saveSettings(_settings);
+      late final String configName;
+      late final String rawConfig;
+      String? username;
+      String? password;
+      String? privateKeyPassword;
+
+      if (useGate) {
+        final server = vpnGateServer ?? _selectedVpnGate;
+        if (server == null) return 'no_profile';
+        if (_selectedVpnGate?.ip != server.ip || !_settings.useVpnGateActive) {
+          _selectedVpnGate = server;
+          _settings = _settings.copyWith(useVpnGateActive: true);
+          await _storage.saveSelectedVpnGateServer(server);
+          await _storage.saveSettings(_settings);
+        }
+        configName = '${server.flagEmoji} ${server.countryLong}';
+        rawConfig = server.decodeOvpnConfig();
+        // Public VPN Gate servers accept vpn/vpn when auth-user-pass is requested.
+        username = 'vpn';
+        password = 'vpn';
+      } else {
+        final target = profile ?? activeProfile;
+        if (target == null) return 'no_profile';
+        if (_settings.activeProfileId != target.id || _settings.useVpnGateActive) {
+          _settings = _settings.copyWith(
+            activeProfileId: target.id,
+            useVpnGateActive: false,
+          );
+          await _storage.saveSettings(_settings);
+        }
+        final storedConfig = await _storage.loadConfig(target.id);
+        if (storedConfig == null || storedConfig.trim().isEmpty) {
+          _lastError = 'Missing encrypted configuration for ${target.name}';
+          return _lastError;
+        }
+        final creds = await _storage.loadCredentials(target.id);
+        configName = target.name;
+        rawConfig = VpnGateServer.ensureOpenVpn27Compat(storedConfig);
+        username = creds.username.isEmpty ? null : creds.username;
+        password = creds.password.isEmpty ? null : creds.password;
+        privateKeyPassword =
+            creds.privateKeyPassword.isEmpty ? null : creds.privateKeyPassword;
       }
 
-      final rawConfig = await _storage.loadConfig(target.id);
-      if (rawConfig == null || rawConfig.trim().isEmpty) {
-        _lastError = 'Missing encrypted configuration for ${target.name}';
-        return _lastError;
-      }
-
-      final creds = await _storage.loadCredentials(target.id);
       final expireAt = _settings.autoDisconnectMinutes > 0
           ? DateTime.now().add(Duration(minutes: _settings.autoDisconnectMinutes))
           : null;
@@ -245,10 +354,10 @@ class VpnController extends ChangeNotifier {
 
       final started = await _engine!.connect(
         rawConfig,
-        target.name,
-        username: creds.username.isEmpty ? null : creds.username,
-        password: creds.password.isEmpty ? null : creds.password,
-        privateKeyPassword: creds.privateKeyPassword.isEmpty ? null : creds.privateKeyPassword,
+        configName,
+        username: username,
+        password: password,
+        privateKeyPassword: privateKeyPassword,
         allowedPackages: allowedPackages,
         bypassPackages: bypassPackages,
         expireAt: expireAt,
@@ -338,7 +447,10 @@ class VpnController extends ChangeNotifier {
     await _storage.saveProfilesMeta(_profiles);
 
     if (_settings.activeProfileId == null || existingId == null) {
-      _settings = _settings.copyWith(activeProfileId: id);
+      _settings = _settings.copyWith(
+        activeProfileId: id,
+        useVpnGateActive: false,
+      );
       await _storage.saveSettings(_settings);
     }
 
@@ -351,13 +463,17 @@ class VpnController extends ChangeNotifier {
       _storage.loadCredentials(id);
 
   Future<void> selectActiveProfile(String id) async {
-    _settings = _settings.copyWith(activeProfileId: id);
+    _settings = _settings.copyWith(
+      activeProfileId: id,
+      useVpnGateActive: false,
+    );
     await _storage.saveSettings(_settings);
     notifyListeners();
   }
 
   Future<void> deleteProfile(String id) async {
-    if (_settings.activeProfileId == id &&
+    if (!_settings.useVpnGateActive &&
+        _settings.activeProfileId == id &&
         (_stage.isConnected || _stage.isConnecting)) {
       await disconnect();
     }
@@ -367,7 +483,10 @@ class VpnController extends ChangeNotifier {
 
     if (_settings.activeProfileId == id) {
       _settings = _profiles.isEmpty
-          ? _settings.copyWith(clearActiveProfile: true)
+          ? _settings.copyWith(
+              clearActiveProfile: true,
+              useVpnGateActive: _selectedVpnGate != null,
+            )
           : _settings.copyWith(activeProfileId: _profiles.first.id);
       await _storage.saveSettings(_settings);
     }

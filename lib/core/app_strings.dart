@@ -155,13 +155,45 @@ class AppStrings {
   String get sectionAbout => isAr ? 'عن التطبيق والخصوصية' : 'About & Privacy';
   String get engineInfoTitle => isAr ? 'المحرك المستخدم' : 'VPN Engine';
   String get engineInfoValue => 'OpenVPN 2.7 • OpenSSL 3.5 • 16 KB ready';
+  String get logsSettingsSubtitle => isAr
+      ? 'عرض سجل أحداث محرك OpenVPN والأخطاء والبحث فيها'
+      : 'Inspect, search, and copy live OpenVPN engine logs';
+  String get langSystem => isAr ? 'الجهاز' : 'Device';
   String get privacyTitle => isAr ? 'سياسة الخصوصية المحلية' : 'Local-First Privacy';
   String get privacyValue => isAr
-      ? 'يعمل التطبيق محلياً بالكامل بدون إعلانات أو تتبّع أو خوادم وسطية. جميع ملفات .ovpn وكلمات المرور تُحفظ مشفّرة على جهازك فقط.'
-      : 'Works completely locally with zero ads, telemetry, or middleman servers. All .ovpn files and credentials stay encrypted on your device only.';
+      ? 'يعمل التطبيق بدون إعلانات أو تتبّع. ملفات .ovpn الخاصة بك وكلمات المرور تُحفظ مشفّرة على جهازك فقط.'
+      : 'Zero ads or telemetry. Your private .ovpn configs and credentials stay encrypted on your device only.';
   String get noteClientOnly => isAr
-      ? 'التطبيق عميل OpenVPN فقط ولا يتضمّن سيرفرات جاهزة — يمكنك استخدام ملفات .ovpn من سيرفرك الخاص أو مزوّدك الموثوق.'
-      : 'Client-only app with no bundled servers. Use .ovpn files from your own server or trusted VPN provider.';
+      ? 'يمكنك الاتصال بخوادم VPN Gate العامة المجانية تلقائياً، أو استيراد ملف .ovpn من سيرفرك الخاص أو مزوّدك الموثوق للأمان الأقصى.'
+      : 'Connect to free public VPN Gate servers automatically, or import your own .ovpn profile for maximum privacy.';
+
+  // VPN Gate
+  String get tabFreeServers => isAr ? 'سيرفرات مجانية' : 'Free Servers';
+  String get tabMyProfiles => isAr ? 'ملفاتي (.ovpn)' : 'My Files';
+  String get searchServers => isAr ? 'ابحث باسم الدولة أو IP...' : 'Search country or IP...';
+  String get sortSpeed => isAr ? 'الأسرع' : 'Fastest';
+  String get sortPing => isAr ? 'الأقل بنج' : 'Low Ping';
+  String get sortScore => isAr ? 'الأفضل' : 'Top Score';
+  String get loadingServers => isAr ? 'جارٍ تحميل الخوادم من VPN Gate...' : 'Fetching servers from VPN Gate...';
+  String get serversLoadError => isAr
+      ? 'تعذّر جلب قائمة السيرفرات من vpngate.net'
+      : 'Could not load servers from vpngate.net';
+  String get retry => isAr ? 'إعادة المحاولة' : 'Retry';
+  String get refresh => isAr ? 'تحديث القائمة' : 'Refresh';
+  String get allCountries => isAr ? 'كل الدول' : 'All';
+  String get publicServersNote => isAr
+      ? 'سيرفرات VPN Gate عامة يديرها متطوعون (مناسبة للتصفح العام والتجربة، وتجنّب تمرير بيانات بنكية أو حساسة).'
+      : 'Public volunteer servers by VPN Gate (great for testing & general browsing; avoid sensitive/banking data).';
+  String get noMatchingServers => isAr ? 'لا توجد سيرفرات مطابقة للبحث' : 'No matching servers found';
+  String get saveToMyFiles => isAr ? 'حفظ في ملفاتي' : 'Save to My Files';
+  String get savedToMyFiles => isAr ? 'تم حفظ السيرفر في ملفاتي المشفّرة' : 'Saved to your encrypted files';
+  String get sessionsLabel => isAr ? 'مستخدم' : 'users';
+  String get freeBadge => isAr ? 'مجاني • VPN Gate' : 'Free • VPN Gate';
+  String get autoPickFastest => isAr ? 'اختيار أسرع سيرفر تلقائياً' : 'Auto-pick fastest server';
+  String get noServersAvailable => isAr ? 'لم يتم تحميل سيرفرات بعد' : 'No servers loaded yet';
+  String serverCountLabel(int count) => isAr ? '$count سيرفر متاح' : '$count servers online';
+  String get fetchingAutoStatus => isAr ? 'جارٍ جلب أسرع الخوادم تلقائياً...' : 'Loading fastest servers...';
+  String get tapRefreshServers => isAr ? 'تحديث السيرفرات' : 'Refresh servers';
 
   // Split tunneling
   String get splitAll => isAr ? 'كل التطبيقات' : 'All apps';

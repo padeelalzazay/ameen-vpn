@@ -55,9 +55,13 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
       return;
     }
 
-    if (c.activeProfile == null) {
-      await _openPasteConfig();
-      return;
+    if (!c.hasActiveServer) {
+      if (c.vpnGateServers.isNotEmpty) {
+        await c.selectVpnGateServer(c.vpnGateServers.first);
+      } else {
+        widget.onOpenServers();
+        return;
+      }
     }
 
     final err = await c.connect();
@@ -343,8 +347,67 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
           ),
           const SizedBox(height: 14),
 
-          // Active server card or empty state
-          if (activeProfile != null)
+          // Active server card (VPN Gate OR private .ovpn profile) or loading/empty state
+          if (c.isUsingVpnGate && c.selectedVpnGateServer != null)
+            Card(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: widget.onOpenServers,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      Text(
+                        c.selectedVpnGateServer!.flagEmoji,
+                        style: const TextStyle(fontSize: 32),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.freeBadge,
+                              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                    color: AppTheme.emerald,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              c.selectedVpnGateServer!.countryLong,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${c.selectedVpnGateServer!.speedLabel}'
+                              '${c.selectedVpnGateServer!.pingMs > 0 ? ' • ${c.selectedVpnGateServer!.pingMs} ms' : ''}'
+                              ' • ${c.selectedVpnGateServer!.ip}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                    fontFamily: 'monospace',
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: widget.onOpenServers,
+                        child: Text(s.switchServer),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else if (activeProfile != null)
             Card(
               child: InkWell(
                 borderRadius: BorderRadius.circular(20),
@@ -404,16 +467,43 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
                 ),
               ),
             )
+          else if (c.isFetchingServers)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.4,
+                        color: AppTheme.emerald,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        s.fetchingAutoStatus,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
           else
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(18),
                 child: Column(
                   children: [
-                    Icon(Icons.add_moderator_outlined, size: 34, color: cs.primary),
+                    Icon(Icons.public_rounded, size: 34, color: cs.primary),
                     const SizedBox(height: 8),
                     Text(
-                      s.noServerTitle,
+                      c.serversError != null ? s.serversLoadError : s.noServerTitle,
+                      textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
@@ -431,20 +521,26 @@ class _HomeTabState extends State<HomeTab> with SingleTickerProviderStateMixin {
                       children: [
                         Expanded(
                           child: FilledButton.icon(
-                            onPressed: _quickImportFile,
-                            icon: const Icon(Icons.upload_file_outlined, size: 18),
-                            label: Text(s.importFile),
+                            onPressed: () => c.fetchVpnGateServers(),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: Text(s.tapRefreshServers),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: OutlinedButton.icon(
-                            onPressed: _openPasteConfig,
-                            icon: const Icon(Icons.content_paste_rounded, size: 18),
-                            label: Text(s.pasteConfig),
+                            onPressed: _quickImportFile,
+                            icon: const Icon(Icons.upload_file_outlined, size: 18),
+                            label: Text(s.importFile),
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      onPressed: _openPasteConfig,
+                      icon: const Icon(Icons.content_paste_rounded, size: 16),
+                      label: Text(s.pasteConfig),
                     ),
                   ],
                 ),

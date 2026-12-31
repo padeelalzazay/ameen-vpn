@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_strings.dart';
 import '../core/app_theme.dart';
 import '../services/vpn_controller.dart';
+import 'logs_tab.dart';
 import 'split_tunnel_screen.dart';
 import 'widgets/timer_sheet.dart';
 
@@ -101,9 +102,10 @@ class SettingsTab extends StatelessWidget {
                       width: double.infinity,
                       child: SegmentedButton<String>(
                         showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(value: 'ar', label: Text('العربية')),
-                          ButtonSegment(value: 'en', label: Text('English')),
+                        segments: [
+                          ButtonSegment(value: 'system', label: Text(s.langSystem)),
+                          const ButtonSegment(value: 'ar', label: Text('العربية')),
+                          const ButtonSegment(value: 'en', label: Text('English')),
                         ],
                         selected: {settings.languageCode},
                         onSelectionChanged: (selection) {
@@ -204,6 +206,21 @@ class SettingsTab extends StatelessWidget {
                         reinitEngine: true,
                       );
                     },
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: Icon(Icons.terminal_rounded, color: cs.primary),
+                    title: Text(s.logsTitle),
+                    subtitle: Text(s.logsSettingsSubtitle),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => LogsScreen(
+                          controller: controller,
+                          strings: s,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),

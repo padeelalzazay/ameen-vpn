@@ -16,26 +16,36 @@ enum SplitTunnelMode {
 
 class AppSettings {
   final ThemeMode themeMode;
-  final String languageCode; // 'ar' or 'en'
+  final String languageCode; // 'system', 'ar', or 'en'
   final SplitTunnelMode splitTunnelMode;
   final Set<String> selectedPackages;
   final int autoDisconnectMinutes; // 0 = disabled
   final bool disconnectOnTaskRemoved;
   final bool showTrafficInNotification;
   final String? activeProfileId;
+  final bool useVpnGateActive;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
-    this.languageCode = 'ar',
+    this.languageCode = 'system',
     this.splitTunnelMode = SplitTunnelMode.all,
     this.selectedPackages = const {},
     this.autoDisconnectMinutes = 0,
     this.disconnectOnTaskRemoved = false,
     this.showTrafficInNotification = true,
     this.activeProfileId,
+    this.useVpnGateActive = false,
   });
 
-  bool get isArabic => languageCode == 'ar';
+  bool resolveIsArabic(Locale systemLocale) {
+    if (languageCode == 'ar') return true;
+    if (languageCode == 'en') return false;
+    return systemLocale.languageCode.toLowerCase().startsWith('ar');
+  }
+
+  Locale resolveLocale(Locale systemLocale) {
+    return Locale(resolveIsArabic(systemLocale) ? 'ar' : 'en');
+  }
 
   AppSettings copyWith({
     ThemeMode? themeMode,
@@ -47,6 +57,7 @@ class AppSettings {
     bool? showTrafficInNotification,
     String? activeProfileId,
     bool clearActiveProfile = false,
+    bool? useVpnGateActive,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -57,6 +68,7 @@ class AppSettings {
       disconnectOnTaskRemoved: disconnectOnTaskRemoved ?? this.disconnectOnTaskRemoved,
       showTrafficInNotification: showTrafficInNotification ?? this.showTrafficInNotification,
       activeProfileId: clearActiveProfile ? null : (activeProfileId ?? this.activeProfileId),
+      useVpnGateActive: useVpnGateActive ?? this.useVpnGateActive,
     );
   }
 }

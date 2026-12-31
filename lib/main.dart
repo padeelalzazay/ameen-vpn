@@ -19,17 +19,31 @@ class AmeenVpnApp extends StatefulWidget {
   State<AmeenVpnApp> createState() => _AmeenVpnAppState();
 }
 
-class _AmeenVpnAppState extends State<AmeenVpnApp> {
+class _AmeenVpnAppState extends State<AmeenVpnApp> with WidgetsBindingObserver {
   final VpnController _controller = VpnController();
+  late Locale _systemLocale;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _systemLocale = WidgetsBinding.instance.platformDispatcher.locale;
     _controller.init();
   }
 
   @override
+  void didChangeLocales(List<Locale>? locales) {
+    final next = (locales != null && locales.isNotEmpty)
+        ? locales.first
+        : WidgetsBinding.instance.platformDispatcher.locale;
+    if (next != _systemLocale) {
+      setState(() => _systemLocale = next);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }
@@ -40,7 +54,8 @@ class _AmeenVpnAppState extends State<AmeenVpnApp> {
       listenable: _controller,
       builder: (context, _) {
         final settings = _controller.settings;
-        final strings = AppStrings(settings.isArabic);
+        final isAr = settings.resolveIsArabic(_systemLocale);
+        final strings = AppStrings(isAr);
 
         return MaterialApp(
           title: 'Ameen VPN',
@@ -48,7 +63,7 @@ class _AmeenVpnAppState extends State<AmeenVpnApp> {
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),
           themeMode: settings.themeMode,
-          locale: Locale(settings.languageCode),
+          locale: settings.resolveLocale(_systemLocale),
           supportedLocales: const [
             Locale('ar'),
             Locale('en'),
